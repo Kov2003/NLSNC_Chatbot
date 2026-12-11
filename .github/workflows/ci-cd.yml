@@ -1,0 +1,58 @@
+name: CI/CD
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: CI
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Check Streamlit startup
+        run: |
+          python - <<'PY'
+          from streamlit.testing.v1 import AppTest
+
+          app = AppTest.from_file("app.py").run()
+          if app.exception:
+              raise SystemExit("\n".join(error.message for error in app.exception))
+          PY
+      - name: Run unit tests
+        run: |
+          if [ -d tests ]; then
+            python -m unittest discover -s tests -v
+          fi
+
+  package:
+    name: Package source
+    needs: ci
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Create source archive
+        run: git archive --format=zip --output=chatbot-mvp.zip HEAD
+      - uses: actions/upload-artifact@v7
+        with:
+          path: chatbot-mvp.zip
+          archive: false
+          if-no-files-found: error

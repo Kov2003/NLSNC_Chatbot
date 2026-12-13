@@ -1,5 +1,3 @@
-"""Đọc PDF trong data/pdfs và tra cứu điều khoản bằng TF-IDF."""
-
 from collections import Counter
 from dataclasses import dataclass, field
 from functools import lru_cache

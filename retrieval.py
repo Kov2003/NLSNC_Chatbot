@@ -1,15 +1,31 @@
-"""Đọc điều khoản từ các tài liệu PDF."""
+"""Đọc PDF trong data/pdfs và tra cứu điều khoản bằng TF-IDF."""
 
 from collections import Counter
 from dataclasses import dataclass, field
+from functools import lru_cache
 from hashlib import sha256
+from math import log, sqrt
 from pathlib import Path
 import re
+from stat import S_ISREG
+from threading import Lock
 from typing import Iterator
 import unicodedata
 
 from pypdf import PdfReader
 from pypdf.errors import PyPdfError
+
+PDF_DIR = Path(__file__).resolve().parent / "data" / "pdfs"
+STOP_WORDS = frozenset(
+    "a ay cac can con cua da dang day de dieu duoc em gi ha hoi khi "
+    "khong la lai luc minh mot nao neu nhu nhung o oi phai ra roi sao se tai "
+    "thi the theo toi trong tu va vay ve vi voi xin".split()
+)
+CITATION = re.compile(
+    r"\b(?:khoan (?P<before>\d+[a-z]?) )?dieu (?P<article>\d+[a-z]?)"
+    r"(?: khoan (?P<after>\d+[a-z]?))?\b"
+)
+
 
 ARTICLE_START = re.compile(
     r"^Điều[ \t]+(\d+[a-zđ]?)[ \t]*(?:[.:][ \t]*(.*))?$", re.IGNORECASE
@@ -179,6 +195,186 @@ def parse_pdf(path: Path) -> list[dict]:
         raise PdfIngestError("Không tìm thấy điều khoản có nội dung trong PDF.")
     return passages
 
+class RuleDataError(RuntimeError):
+    """Không có dữ liệu để tra cứu."""
+
+
+@dataclass(frozen=True)
+class _FileVersion:
+    path: Path
+    size: int
+    modified_ns: int
+    changed_ns: int
+
+
+@dataclass(frozen=True)
+class _SearchIndex:
+    rules: list[dict]
+    warnings: tuple[str, ...]
+    idf: dict[str, float]
+    vectors: list[dict[str, float]]
+    filenames: tuple[str, ...]
+
+
+_index_lock = Lock()
+_cached_index: tuple[tuple[_FileVersion, ...], _SearchIndex] | None = None
+
+
+def _file_version(path: Path) -> _FileVersion | None:
+    try:
+        info = path.stat()
+    except FileNotFoundError:
+        return None
+    if not S_ISREG(info.st_mode):
+        return None
+    return _FileVersion(path, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
+def _discover_sources() -> tuple[tuple[_FileVersion, ...], list[str]]:
+    warnings = []
+    try:
+        paths = sorted(PDF_DIR.iterdir(), key=lambda path: (path.name.casefold(), path.name))
+    except FileNotFoundError:
+        return (), warnings
+    except OSError:
+        return (), ["Không thể quét thư mục data/pdfs."]
+
+    sources = []
+    for path in paths:
+        if path.suffix.casefold() != ".pdf":
+            continue
+        try:
+            version = _file_version(path)
+        except OSError:
+            warnings.append(f"{path.name}: không thể truy cập tệp.")
+            continue
+        if version is not None:
+            sources.append(version)
+    return tuple(sources), warnings
+
+
+@lru_cache(maxsize=64)
+def _read_pdf(version: _FileVersion) -> list[dict]:
+    rules = parse_pdf(version.path)
+    if _file_version(version.path) != version:
+        raise OSError("Tệp đã thay đổi trong khi đọc. Hãy thử lại.")
+    return rules
+
+
+def _normalize(text: str) -> str:
+    text = unicodedata.normalize("NFKD", text.casefold().replace("đ", "d"))
+    text = "".join(char for char in text if not unicodedata.combining(char))
+    return " ".join(re.findall(r"[a-z0-9]+", text))
+
+
+def _features(text: str) -> Counter[str]:
+    words = [word for word in _normalize(text).split() if word not in STOP_WORDS]
+    counts = Counter(words)
+    counts.update(f"{left} {right}" for left, right in zip(words, words[1:]))
+    return counts
+
+
+def _vector(counts: Counter[str], idf: dict[str, float]) -> dict[str, float]:
+    weights = {
+        term: (1 + log(count)) * idf[term]
+        for term, count in counts.items()
+        if term in idf
+    }
+    norm = sqrt(sum(weight * weight for weight in weights.values()))
+    return {term: weight / norm for term, weight in weights.items()} if norm else {}
+
+
+def _build_index(rules: list[dict], warnings: list[str]) -> _SearchIndex:
+    counts = [_features(rule["topic"] + "\n" + rule["text"]) for rule in rules]
+    frequencies = Counter(term for terms in counts for term in terms)
+    idf = {
+        term: 1 + log((1 + len(rules)) / (1 + frequency))
+        for term, frequency in frequencies.items()
+    }
+    filenames = tuple(sorted({rule["document"] for rule in rules}, key=lambda name: (-len(name), name)))
+    return _SearchIndex(rules, tuple(warnings), idf, [_vector(terms, idf) for terms in counts], filenames)
+
+
+def _index() -> _SearchIndex:
+    global _cached_index
+    with _index_lock:
+        sources, warnings = _discover_sources()
+        if not warnings and _cached_index is not None and _cached_index[0] == sources:
+            return _cached_index[1]
+
+        rules = []
+        for source in sources:
+            try:
+                rules.extend(_read_pdf(source))
+            except PdfIngestError as error:
+                warnings.append(f"{source.path.name}: {error}")
+            except OSError:
+                warnings.append(f"{source.path.name}: không đọc được tệp. Hãy thử lại.")
+
+        index = _build_index(rules, warnings)
+        # Retry files that were locked, incomplete or replaced on the next lookup.
+        if not warnings:
+            _cached_index = (sources, index)
+        return index
+
+
+def _require_index() -> _SearchIndex:
+    index = _index()
+    if not index.rules:
+        message = "Chưa có PDF đọc được. Hãy thêm PDF có lớp văn bản vào data/pdfs."
+        raise RuleDataError(" ".join((message, *index.warnings)))
+    return index
+
+
+def load_rules() -> list[dict]:
+    """Trả các điều khoản đã đọc trong thư mục PDF."""
+    return [rule.copy() for rule in _require_index().rules]
+
+
+def index_warnings() -> tuple[str, ...]:
+    """Nạp chỉ mục và trả thông báo về các tệp chưa đọc được."""
+    return _index().warnings
+
+
+def _source_references(text: str, filenames: tuple[str, ...]) -> tuple[str, set[str]]:
+    selected = set()
+    for filename in filenames:
+        stem = _normalize(Path(filename).stem)
+        full_name = re.escape(_normalize(filename))
+        pattern = rf"\b{full_name}\b"
+        if " " in stem:
+            pattern += rf"|\b(?:trong|cua|tep|file|pdf) {re.escape(stem)}\b"
+        text, count = re.subn(pattern, " ", text)
+        if count:
+            selected.add(filename)
+    return " ".join(text.split()), selected
+
+
 def retrieve(question: str, limit: int = 4) -> list[dict]:
-    """Trả các đoạn phù hợp theo thứ tự ưu tiên, hoặc danh sách rỗng."""
-    raise NotImplementedError("Thành viên 2 sẽ triển khai phần tra cứu.")
+    """Xếp hạng các đoạn PDF theo độ tương đồng cosine của vector TF-IDF."""
+    if limit <= 0 or not question.strip():
+        return []
+
+    index = _require_index()
+    normalized, selected = _source_references(_normalize(question), index.filenames)
+    citations = [
+        (match["article"], match["before"] or match["after"])
+        for match in CITATION.finditer(normalized)
+    ]
+    features = _features(normalized)
+    query = _vector(features, index.idf)
+    ranked = []
+    for rule, vector in zip(index.rules, index.vectors):
+        if selected and rule["document"] not in selected:
+            continue
+        if citations:
+            article, clause = _normalize(str(rule["article"])), _normalize(str(rule["clause"]))
+            if not any(a == article and (c is None or c == clause) for a, c in citations):
+                continue
+        elif len(query.keys() & vector.keys()) < min(2, len(features) or 1):
+            continue
+        score = sum(weight * vector.get(term, 0.0) for term, weight in query.items())
+        ranked.append((score, rule))
+
+    ranked.sort(key=lambda pair: pair[0], reverse=True)
+    return [rule.copy() for _, rule in ranked[:limit]]

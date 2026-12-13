@@ -1,25 +1,26 @@
-# Dữ liệu luật
+# Dữ liệu quy tắc giao thông đường bộ
 
-Thành viên 1 phụ trách đưa PDF vào thư mục `data/` và thêm mục tra cứu vào `traffic_rules.json`. Phạm vi MVP gồm đèn tín hiệu, chuyển làn, mũ bảo hiểm và chở người bằng xe máy.
+[PDF 55/VBHN-VPQH](pdfs/55-vbhn-vpqh.pdf) là bản hợp nhất Luật Trật tự, an toàn giao thông đường bộ do Văn phòng Quốc hội ban hành ngày 23/03/2026. Bản này được tải từ [Cổng Thông tin điện tử Chính phủ](https://vanban.chinhphu.vn/?docid=217295&pageid=27160).
 
-Có thể bắt đầu từ [Văn bản hợp nhất 55/VBHN-VPQH trên Cổng Chính phủ](https://vanban.chinhphu.vn/?docid=217295&pageid=27160). Đối chiếu nguồn, số trang và thông tin hiệu lực trước khi thêm từng mục. `pdf_page` tính từ trang đầu của tệp PDF, bắt đầu bằng 1.
+Ứng dụng đọc trực tiếp lớp văn bản trong mọi PDF ở `data/pdfs/`, tách theo điều và khoản rồi xếp hạng theo TF-IDF.
 
-Ví dụ định dạng cho một mục trong mảng JSON.
+Khi nhiều PDF có cùng số điều, có thể ghi tên tệp, chẳng hạn **Khoản 1 Điều 9 trong 55-vbhn-vpqh.pdf**.
 
-```json
-{
-  "id": "55-vbhn-vpqh-13-2",
-  "topic": "Chuyển làn",
-  "document": "Luật Trật tự, an toàn giao thông đường bộ (55/VBHN-VPQH)",
-  "pdf_file": "55-vbhn-vpqh.pdf",
-  "pdf_page": 13,
-  "article": 13,
-  "clause": 2,
-  "point": null,
-  "source_url": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/3/55-vbhn-vpqh.pdf#page=13",
-  "effective_from": "2025-01-01",
-  "keywords": ["chuyển làn", "đổi làn", "xi nhan"]
-}
-```
+## Dữ liệu xử phạt
 
-Đặt `id` duy nhất cho mỗi mục. Dùng `point: null` khi lấy trọn khoản hoặc ghi ký hiệu như `"a"` khi lấy một điểm. `pdf_file` là tên tệp trong `data/`. Module tra cứu sẽ đọc văn bản từ PDF và thêm trường `text` vào mỗi đoạn tìm được.
+- [Nghị định 168/2024/NĐ-CP](pdfs/168-2024-nd-cp.pdf) gồm hai phần PDF có lớp chữ từ Công báo số 75 + 76 và số 77 + 78, ghép theo đúng thứ tự trang. [Nguồn Công báo](https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-168-2024-nd-cp-43733.htm)
+- [Nghị định 238/2026/NĐ-CP](pdfs/238-2026-nd-cp.pdf) là PDF có lớp chữ từ Công báo số 391. Nghị định có hiệu lực từ 15/08/2026 và sửa đổi một số điều của Nghị định 168. [Nguồn Công báo](https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-238-2026-nd-cp-469913/66580.htm)
+
+Nội dung của từng PDF được tra cứu theo cùng một cách. Khi cần đối chiếu văn bản gốc và văn bản sửa đổi, có thể hỏi theo tên từng PDF.
+
+## Thêm PDF bằng thư mục dữ liệu
+
+1. Đặt tệp văn bản luật có lớp chữ vào `data/pdfs/`. Dùng tên tệp đủ rõ để người xem nhận ra văn bản.
+2. Mở trang Streamlit để nạp PDF và lập chỉ mục trước câu hỏi đầu tiên. Ứng dụng tách nội dung theo tiêu đề `Điều` và số khoản, giữ các điểm liệt kê cùng nội dung khoản.
+3. Xem **Căn cứ pháp lý** để đối chiếu tên PDF, số điều, khoản và trang. Link Công báo của các tệp demo nằm ở mục **Dữ liệu xử phạt**.
+
+Chỉ mục tự cập nhật ở lượt hỏi tiếp theo sau khi thêm, sửa hoặc xóa tệp. PDF scan cần OCR. Nếu bố cục tệp khiến ứng dụng chưa tách được điều khoản, nó được báo trong mục **PDF cần kiểm tra**.
+
+- [Bản hợp nhất đăng trên Công báo](https://congbao.chinhphu.vn/van-ban/van-ban-hop-nhat-so-55-vbhn-vpqh-469185.htm)
+- [Luật 36/2024/QH15](https://vanban.chinhphu.vn/?docid=211194&pageid=27160)
+- [Luật sửa đổi 118/2025/QH15](https://vanban.chinhphu.vn/?docid=216534&pageid=27160)

@@ -1,6 +1,3 @@
-"""Thành viên 3 - PHAM HOANG PHONG triển khai gửi câu hỏi và căn cứ cho Gemini."""
-
-
 import json
 import os
 import re

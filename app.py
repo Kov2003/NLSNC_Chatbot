@@ -1,6 +1,3 @@
-"""Thành viên 4 triển khai giao diện Streamlit và tích hợp các module."""
-
-
 import streamlit as st
 
 

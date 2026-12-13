@@ -6,11 +6,18 @@
 
 Khi nhiều PDF có cùng số điều, có thể ghi tên tệp, chẳng hạn **Khoản 1 Điều 9 trong 55-vbhn-vpqh.pdf**.
 
+## Dữ liệu xử phạt
+
+- [Nghị định 168/2024/NĐ-CP](pdfs/168-2024-nd-cp.pdf) gồm hai phần PDF có lớp chữ từ Công báo số 75 + 76 và số 77 + 78, ghép theo đúng thứ tự trang. [Nguồn Công báo](https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-168-2024-nd-cp-43733.htm)
+- [Nghị định 238/2026/NĐ-CP](pdfs/238-2026-nd-cp.pdf) là PDF có lớp chữ từ Công báo số 391. Nghị định có hiệu lực từ 15/08/2026 và sửa đổi một số điều của Nghị định 168. [Nguồn Công báo](https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-238-2026-nd-cp-469913/66580.htm)
+
+Nội dung của từng PDF được tra cứu theo cùng một cách. Khi cần đối chiếu văn bản gốc và văn bản sửa đổi, có thể hỏi theo tên từng PDF.
+
 ## Thêm PDF bằng thư mục dữ liệu
 
 1. Đặt tệp văn bản luật có lớp chữ vào `data/pdfs/`. Dùng tên tệp đủ rõ để người xem nhận ra văn bản.
 2. Mở trang Streamlit để nạp PDF và lập chỉ mục trước câu hỏi đầu tiên. Ứng dụng tách nội dung theo tiêu đề `Điều` và số khoản, giữ các điểm liệt kê cùng nội dung khoản.
-3. Xem **Căn cứ pháp lý** để đối chiếu tên PDF, số điều, khoản và trang.
+3. Xem **Căn cứ pháp lý** để đối chiếu tên PDF, số điều, khoản và trang. Link Công báo của các tệp demo nằm ở mục **Dữ liệu xử phạt**.
 
 Chỉ mục tự cập nhật ở lượt hỏi tiếp theo sau khi thêm, sửa hoặc xóa tệp. PDF scan cần OCR. Nếu bố cục tệp khiến ứng dụng chưa tách được điều khoản, nó được báo trong mục **PDF cần kiểm tra**.
 

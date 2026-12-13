@@ -25,6 +25,13 @@ CITATION = re.compile(
     r"\b(?:khoan (?P<before>\d+[a-z]?) )?dieu (?P<article>\d+[a-z]?)"
     r"(?: khoan (?P<after>\d+[a-z]?))?\b"
 )
+WHOLE_ARTICLE_WORDS = frozenset(
+    "ban bao biet cac cho co cu cua cung day dinh doc du dung gi giup gom hay het "
+    "ke khoan khong la liet luat minh nao nhu noi nguyen quy sao so tat the thong "
+    "toan toi tra trich trong tung van ve vi xem xin".split()
+)
+WHOLE_ARTICLE_REQUEST = re.compile(r"\b(?:toan (?:bo|van)|nguyen van|tat ca cac khoan)\b")
+POINT_REFERENCE = re.compile(r"\bdiem [a-z]\b")
 
 
 ARTICLE_START = re.compile(
@@ -348,6 +355,37 @@ def _source_references(text: str, filenames: tuple[str, ...]) -> tuple[str, set[
         if count:
             selected.add(filename)
     return " ".join(text.split()), selected
+
+
+def retrieve_whole_article(question: str) -> list[dict] | None:
+    """Trả toàn điều nếu xác định được một PDF chứa điều đó."""
+    normalized = _normalize(question)
+    if not CITATION.search(normalized):
+        return None
+
+    index = _require_index()
+    normalized, selected = _source_references(normalized, index.filenames)
+    citations = list(CITATION.finditer(normalized))
+    if len(citations) != 1:
+        return None
+    citation = citations[0]
+    if citation["before"] or citation["after"]:
+        return None
+
+    remainder = f"{normalized[:citation.start()]} {normalized[citation.end():]}"
+    if re.search(r"\d", remainder) or POINT_REFERENCE.search(remainder):
+        return None
+    if not WHOLE_ARTICLE_REQUEST.search(remainder) and set(remainder.split()) - WHOLE_ARTICLE_WORDS:
+        return None
+
+    matches = [
+        rule for rule in index.rules
+        if _normalize(str(rule["article"])) == citation["article"]
+        and (not selected or rule["document"] in selected)
+    ]
+    if len({rule["document"] for rule in matches}) > 1:
+        return None
+    return [rule.copy() for rule in matches]
 
 
 def retrieve(question: str, limit: int = 4) -> list[dict]:

@@ -29,7 +29,8 @@ jobs:
           python - <<'PY'
           from streamlit.testing.v1 import AppTest
 
-          app = AppTest.from_file("app.py").run()
+          # The first run reads the PDFs and builds the search index.
+          app = AppTest.from_file("app.py").run(timeout=60)
           if app.exception:
               raise SystemExit("\n".join(error.message for error in app.exception))
           PY

@@ -4,4 +4,5 @@ __pycache__/
 .env
 .env.*
 !.env.example
+data/.embedding-cache.sqlite3*
 .streamlit/secrets.toml

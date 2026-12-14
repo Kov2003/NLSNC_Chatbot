@@ -1,11 +1,16 @@
+"""Đọc PDF trong data/pdfs và tra cứu điều khoản bằng TF-IDF."""
+
 from collections import Counter
+from contextlib import closing
 from dataclasses import dataclass, field
 from functools import lru_cache
 from hashlib import sha256
-from math import log, sqrt
+from math import hypot, log, sqrt
 from pathlib import Path
 import re
+import sqlite3
 from stat import S_ISREG
+from struct import Struct
 from threading import Lock
 from typing import Iterator
 import unicodedata
@@ -13,7 +18,13 @@ import unicodedata
 from pypdf import PdfReader
 from pypdf.errors import PyPdfError
 
+from gemini_client import DEFAULT_EMBEDDING_MODEL, EMBEDDING_DIMENSIONS, GeminiError, embed_texts
+
+
 PDF_DIR = Path(__file__).resolve().parent / "data" / "pdfs"
+EMBEDDING_BATCH_SIZE = 32
+EMBEDDING_FORMAT = f"{DEFAULT_EMBEDDING_MODEL}:{EMBEDDING_DIMENSIONS}:clause-v1"
+_VECTOR_BYTES = Struct(f"<{EMBEDDING_DIMENSIONS}f")
 STOP_WORDS = frozenset(
     "a ay cac can con cua da dang day de dieu duoc em gi ha hoi khi "
     "khong la lai luc minh mot nao neu nhu nhung o oi phai ra roi sao se tai "
@@ -222,6 +233,7 @@ class _SearchIndex:
 
 
 _index_lock = Lock()
+_embedding_lock = Lock()
 _cached_index: tuple[tuple[_FileVersion, ...], _SearchIndex] | None = None
 
 
@@ -386,8 +398,97 @@ def retrieve_whole_article(question: str) -> list[dict] | None:
     return [rule.copy() for rule in matches]
 
 
-def retrieve(question: str, limit: int = 4) -> list[dict]:
-    """Xếp hạng các đoạn PDF theo độ tương đồng cosine của vector TF-IDF."""
+def _unit_vector(values: list[float]) -> tuple[float, ...]:
+    norm = hypot(*values)
+    if not 0 < norm < float("inf"):
+        raise GeminiError("Gemini trả embedding có độ dài không hợp lệ.")
+    return tuple(value / norm for value in values)
+
+
+def _cached_embeddings(
+    rules: list[dict], api_key: str, notices: list[str],
+) -> list[tuple[float, ...] | None]:
+    # A digest identifies the actual input. Unchanged clauses can reuse their
+    # vector even after a PDF is renamed, replaced or moved to another page.
+    texts = [f"{rule['topic']}\n{rule['text']}" for rule in rules]
+    digests = [sha256(text.encode("utf-8")).hexdigest() for text in texts]
+    documents = dict(zip(digests, texts, strict=True))
+    keys = list(documents)
+    vectors = {}
+    path = PDF_DIR.parent / ".embedding-cache.sqlite3"
+    try:
+        with _embedding_lock, closing(sqlite3.connect(path)) as cache:
+            cache.execute("""
+                CREATE TABLE IF NOT EXISTS embeddings (
+                    format TEXT NOT NULL, digest TEXT NOT NULL, vector BLOB NOT NULL,
+                    PRIMARY KEY (format, digest)
+                )
+            """)
+            for offset in range(0, len(keys), 400):
+                group = keys[offset:offset + 400]
+                placeholders = ",".join("?" for _ in group)
+                for key, blob in cache.execute(
+                    f"SELECT digest, vector FROM embeddings WHERE format = ? AND digest IN ({placeholders})",
+                    (EMBEDDING_FORMAT, *group),
+                ):
+                    if isinstance(blob, bytes) and len(blob) == _VECTOR_BYTES.size:
+                        vectors[key] = _VECTOR_BYTES.unpack(blob)
+
+            missing = [key for key in keys if key not in vectors]
+            for offset in range(0, len(missing), EMBEDDING_BATCH_SIZE):
+                batch = missing[offset:offset + EMBEDDING_BATCH_SIZE]
+                try:
+                    raw = embed_texts(
+                        [documents[key] for key in batch], api_key, model=DEFAULT_EMBEDDING_MODEL,
+                    )
+                except GeminiError as error:
+                    if not vectors:
+                        raise
+                    notices.append(f"Embedding đã nạp {len(vectors)}/{len(keys)} đoạn riêng biệt. {error}")
+                    break
+                entries = {}
+                for key, values in zip(batch, raw, strict=True):
+                    entries[key] = _unit_vector(values)
+                with cache:
+                    cache.executemany(
+                        "INSERT OR REPLACE INTO embeddings(format, digest, vector) VALUES (?, ?, ?)",
+                        ((EMBEDDING_FORMAT, key, _VECTOR_BYTES.pack(*vector)) for key, vector in entries.items()),
+                    )
+                vectors.update(entries)
+    except (OSError, sqlite3.Error):
+        raise GeminiError("Không mở hoặc ghi được bộ nhớ đệm embedding trong data.") from None
+    return [vectors.get(key) for key in digests]
+
+
+def _hybrid_results(
+    question: str, index: _SearchIndex, lexical: list[dict], selected: set[str],
+    limit: int, api_key: str, notices: list[str],
+) -> list[dict]:
+    raw = embed_texts([question], api_key, model=DEFAULT_EMBEDDING_MODEL, query=True)
+    query = _unit_vector(raw[0])
+    vectors = _cached_embeddings(index.rules, api_key, notices)
+    ranked = []
+    for rule, vector in zip(index.rules, vectors, strict=True):
+        if vector is not None and (not selected or rule["document"] in selected):
+            score = sum(a * b for a, b in zip(query, vector, strict=True))
+            ranked.append((score, rule))
+    ranked.sort(key=lambda pair: pair[0], reverse=True)
+
+    # Fuse ranks rather than comparing cosine scores from two vector spaces.
+    scores = Counter()
+    by_id = {}
+    for candidates in (lexical, [rule for _, rule in ranked[:limit * 2]]):
+        for rank, rule in enumerate(candidates, 1):
+            key = rule["id"]
+            scores[key] += 1 / (60 + rank)
+            by_id[key] = rule
+    return [by_id[key].copy() for key, _ in scores.most_common(limit)]
+
+
+def retrieve(
+    question: str, limit: int = 4, *, api_key: str = "", notices: list[str] | None = None,
+) -> list[dict]:
+    """Tra theo số điều, TF-IDF, hoặc kết hợp TF-IDF với embedding Gemini."""
     if limit <= 0 or not question.strip():
         return []
 
@@ -413,4 +514,10 @@ def retrieve(question: str, limit: int = 4) -> list[dict]:
         ranked.append((score, rule))
 
     ranked.sort(key=lambda pair: pair[0], reverse=True)
+    if api_key and not citations:
+        lexical = [rule for _, rule in ranked[:limit * 2]]
+        return _hybrid_results(
+            question.strip(), index, lexical, selected, limit, api_key,
+            notices if notices is not None else [],
+        )
     return [rule.copy() for _, rule in ranked[:limit]]

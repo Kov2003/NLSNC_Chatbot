@@ -17,9 +17,20 @@ SAMPLE_QUESTIONS = (
 
 
 def answer_question(question: str, api_key: str) -> dict:
+    notice = ""
+    limit = 10 if api_key else 4
     try:
         article_passages = retrieve_whole_article(question)
-        passages = article_passages if article_passages is not None else retrieve(question)
+        if article_passages is not None:
+            passages = article_passages
+        else:
+            try:
+                notices = []
+                passages = retrieve(question, limit=limit, api_key=api_key, notices=notices)
+                notice = " ".join(notices)
+            except GeminiError as error:
+                notice = f"Đã dùng TF-IDF do embedding gặp lỗi. {error}"
+                passages = retrieve(question, limit=limit)
         data_warnings = index_warnings()
     except RuleDataError as error:
         return {
@@ -36,6 +47,7 @@ def answer_question(question: str, api_key: str) -> dict:
             ),
             "sources": [],
             "mode": "Chưa có căn cứ",
+            "notice": notice,
             "data_warnings": data_warnings,
         }
 
@@ -50,7 +62,6 @@ def answer_question(question: str, api_key: str) -> dict:
             "data_warnings": data_warnings,
         }
 
-    notice = ""
     if api_key:
         try:
             result = generate_answer(question, passages, api_key=api_key)
@@ -60,10 +71,11 @@ def answer_question(question: str, api_key: str) -> dict:
                 "answer": result["answer"],
                 "sources": [sources_by_id[source_id] for source_id in result["source_ids"]],
                 "mode": "Gemini",
+                "notice": notice,
                 "data_warnings": data_warnings,
             }
         except GeminiError as error:
-            notice = str(error)
+            notice = " ".join(filter(None, (notice, str(error))))
 
     return {
         "question": question,

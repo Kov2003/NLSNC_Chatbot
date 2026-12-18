@@ -10,6 +10,7 @@ Khi nhiều PDF có cùng số điều, có thể ghi tên tệp, chẳng hạn 
 
 - [Nghị định 168/2024/NĐ-CP](pdfs/168-2024-nd-cp.pdf) gồm hai phần PDF có lớp chữ từ Công báo số 75 + 76 và số 77 + 78, ghép theo đúng thứ tự trang. [Nguồn Công báo](https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-168-2024-nd-cp-43733.htm)
 - [Nghị định 238/2026/NĐ-CP](pdfs/238-2026-nd-cp.pdf) là PDF có lớp chữ từ Công báo số 391. Nghị định có hiệu lực từ 15/08/2026 và sửa đổi một số điều của Nghị định 168. [Nguồn Công báo](https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-238-2026-nd-cp-469913/66580.htm)
+- [QCVN 41:2024/BGTVT](pdfs/qcvn-41-2024-bgtvt.pdf) là Quy chuẩn kỹ thuật quốc gia về báo hiệu đường bộ (ban hành theo Thông tư 51/2024/TT-BGTVT), đã tinh gọn giữ trang 1–205 gồm toàn bộ điều khoản quy tắc và Phụ lục A–I (ý nghĩa biển báo, vạch kẻ đường).
 
 Nội dung của từng PDF được tra cứu theo cùng một cách. Khi cần đối chiếu văn bản gốc và văn bản sửa đổi, có thể hỏi theo tên từng PDF.
 

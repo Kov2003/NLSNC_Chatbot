@@ -5,3 +5,5 @@ __pycache__/
 .env.*
 !.env.example
 .streamlit/secrets.toml
+data/.embedding_cache.json
+data/.pdf_cache.json

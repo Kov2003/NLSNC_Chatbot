@@ -17,7 +17,9 @@ Nội dung của từng PDF được tra cứu theo cùng một cách. Khi cần
 
 1. Đặt tệp văn bản luật có lớp chữ vào `data/pdfs/`. Dùng tên tệp đủ rõ để người xem nhận ra văn bản.
 2. Mở trang Streamlit để nạp PDF và lập chỉ mục trước câu hỏi đầu tiên. Ứng dụng tách nội dung theo tiêu đề `Điều` và số khoản, giữ các điểm liệt kê cùng nội dung khoản.
-3. Xem **Căn cứ pháp lý** để đối chiếu tên PDF, số điều, khoản và trang. Link Công báo của các tệp demo nằm ở mục **Dữ liệu xử phạt**.
+3. Xem **Căn cứ pháp lý** để đối chiếu tên PDF, số điều, khoản và trang. Mục **Nguồn dữ liệu** và mỗi căn cứ đều có nút mở văn bản gốc hoặc tải PDF.
+
+`sources.json` lưu tên hiển thị và URL chính thức cho các PDF đã có nguồn. Khi thêm PDF, ứng dụng tự hiển thị nút tải tệp. Nếu có liên kết chính thức, bạn có thể thêm tên tệp cùng `label` và `url` vào `sources.json`.
 
 Chỉ mục tự cập nhật ở lượt hỏi tiếp theo sau khi thêm, sửa hoặc xóa tệp. PDF scan cần OCR. Nếu bố cục tệp khiến ứng dụng chưa tách được điều khoản, nó được báo trong mục **PDF cần kiểm tra**.
 

@@ -1,9 +1,16 @@
 """Kiểm tra bộ PDF luật đi kèm trong data/pdfs (nhánh feat/data)."""
 
+import json
+import os
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from pypdf import PdfReader
+from streamlit.testing.v1 import AppTest
+
+from test_auto_pdf import write_pdf
 
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
@@ -62,6 +69,52 @@ class DataSourceTests(unittest.TestCase):
         for name in EXPECTED:
             with self.subTest(pdf=name):
                 self.assertIn(name, readme, f"data/README.md chưa ghi nguồn cho {name}")
+
+    def test_sidebar_and_evidence_open_original_pdfs(self):
+        data_dir = Path(self.enterContext(TemporaryDirectory()))
+        pdf_dir = data_dir / "pdfs"
+        pdf_dir.mkdir()
+        official = pdf_dir / "quy-trinh.pdf"
+        local = pdf_dir / "so-tay.pdf"
+        write_pdf(official, [("Điều 19. Nhật ký vận hành", "1. Ghi nhật ký vận hành.")])
+        write_pdf(local, [("Điều 22. Bảo trì phương tiện", "1. Kiểm tra dây đai.")])
+        label = "Quy trình vận hành"
+        url = "https://example.org/quy-trinh.pdf"
+        (data_dir / "sources.json").write_text(
+            json.dumps({official.name: {"label": label, "url": url}}, ensure_ascii=False),
+            encoding="utf-8",
+        )
+
+        with patch("retrieval.PDF_DIR", pdf_dir), patch.dict(os.environ, {"GEMINI_API_KEY": ""}):
+            app = AppTest.from_file(str(DATA_DIR.parent / "app.py")).run()
+            self.assertEqual(len(app.exception), 0)
+            self.assertIn(
+                (label, url),
+                [(button.proto.label, button.proto.url) for button in app.sidebar.get("link_button")],
+            )
+            self.assertTrue(any(
+                button.proto.label.startswith("Tải ") and local.name in button.proto.label
+                for button in app.sidebar.get("download_button")
+            ))
+
+            app.chat_input[0].set_value(f"Khoản 1 Điều 19 trong {official.name}").run()
+            self.assertEqual(len(app.exception), 0)
+            self.assertIn(
+                ("Mở văn bản gốc", url),
+                [
+                    (button.proto.label, button.proto.url)
+                    for evidence in app.expander
+                    for button in evidence.get("link_button")
+                ],
+            )
+
+            app.chat_input[0].set_value(f"Khoản 1 Điều 22 trong {local.name}").run()
+            self.assertEqual(len(app.exception), 0)
+            self.assertTrue(any(
+                button.proto.label == "Tải PDF gốc" and button.proto.deferred_file_id
+                for evidence in app.expander
+                for button in evidence.get("download_button")
+            ))
 
 
 if __name__ == "__main__":

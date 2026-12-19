@@ -1,11 +1,12 @@
+import json
 import os
 from pathlib import Path
 
 import streamlit as st
 from dotenv import load_dotenv
 
-from gemini_client import DEFAULT_MODEL, GeminiError, generate_answer
-from retrieval import RuleDataError, index_warnings, retrieve, retrieve_whole_article
+from gemini_client import DEFAULT_EMBEDDING_MODEL, DEFAULT_MODEL, GeminiError, generate_answer
+from retrieval import PDF_DIR, RuleDataError, index_warnings, retrieve, retrieve_whole_article
 
 
 SAMPLE_QUESTIONS = (
@@ -87,7 +88,53 @@ def answer_question(question: str, api_key: str) -> dict:
     }
 
 
-def render_exchange(exchange: dict) -> None:
+def _original_documents() -> dict[str, tuple[Path, str, str]]:
+    try:
+        pdfs = sorted(PDF_DIR.iterdir(), key=lambda path: path.name.casefold())
+    except OSError:
+        return {}
+
+    try:
+        metadata = json.loads((PDF_DIR.parent / "sources.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        metadata = {}
+    if not isinstance(metadata, dict):
+        metadata = {}
+
+    documents = {}
+    for path in pdfs:
+        if path.suffix.casefold() != ".pdf" or path.is_symlink() or not path.is_file():
+            continue
+        entry = metadata.get(path.name)
+        entry = entry if isinstance(entry, dict) else {}
+        label = entry.get("label")
+        url = entry.get("url")
+        label = label if isinstance(label, str) and label.strip() else path.name
+        url = url if isinstance(url, str) and url.startswith("https://") else ""
+        documents[path.name] = path, label, url
+    return documents
+
+
+def _render_original(document: tuple[Path, str, str], key: str, *, sidebar: bool = False) -> None:
+    path, label, url = document
+    width = "stretch" if sidebar else "content"
+    if url:
+        st.link_button(label if sidebar else "Mở văn bản gốc", url, width=width)
+    else:
+        st.download_button(
+            f"Tải {label}" if sidebar else "Tải PDF gốc",
+            data=path.read_bytes,
+            file_name=path.name,
+            mime="application/pdf",
+            key=key,
+            on_click="ignore",
+            width=width,
+        )
+
+
+def render_exchange(
+    exchange: dict, documents: dict[str, tuple[Path, str, str]], exchange_index: int,
+) -> None:
     with st.chat_message("user"):
         st.text(exchange["question"], wrap=True)
     with st.chat_message("assistant"):
@@ -116,14 +163,18 @@ def render_exchange(exchange: dict) -> None:
             ):
                 st.text(source["text"], wrap=True)
                 st.caption(f"Trang PDF {page_label} · {source['document']}")
+                document = documents.get(source["document"])
                 if source.get("source_url"):
-                    st.link_button("Đối chiếu văn bản chính thức", source["source_url"])
+                    st.link_button("Mở văn bản gốc", source["source_url"])
+                elif document:
+                    _render_original(document, f"original-{exchange_index}-{index}")
 
 
 def main() -> None:
     st.set_page_config(page_title="Tra cứu luật giao thông", layout="wide")
     load_dotenv(Path(__file__).with_name(".env"), override=False, interpolate=False)
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    documents = _original_documents()
     startup_warnings = ()
     if "exchanges" not in st.session_state:
         with st.spinner("Đang đọc PDF và lập chỉ mục TF-IDF…"):
@@ -175,6 +226,7 @@ def main() -> None:
         if api_key:
             st.write("Gemini · đã cấu hình API key")
             st.caption(os.environ.get("GEMINI_MODEL", "").strip() or DEFAULT_MODEL)
+            st.caption(f"Embedding · {DEFAULT_EMBEDDING_MODEL}")
         else:
             st.write("Tra cứu trực tiếp")
             st.caption("Trích điều khoản trực tiếp từ PDF.")
@@ -182,6 +234,8 @@ def main() -> None:
         st.divider()
         st.subheader("Nguồn dữ liệu", anchor=False)
         st.caption("PDF được nạp khi mở ứng dụng. Thay đổi trong data/pdfs được cập nhật ở câu hỏi tiếp theo.")
+        for filename, document in documents.items():
+            _render_original(document, f"source-{filename}", sidebar=True)
         if startup_warnings:
             with st.expander("PDF cần kiểm tra"):
                 for warning in startup_warnings:
@@ -198,8 +252,8 @@ def main() -> None:
             if st.button(label, help=example, width="stretch"):
                 sample = example
 
-    for exchange in st.session_state.exchanges:
-        render_exchange(exchange)
+    for exchange_index, exchange in enumerate(st.session_state.exchanges):
+        render_exchange(exchange, documents, exchange_index)
 
     entered_question = st.chat_input("Nhập câu hỏi về luật giao thông", max_chars=500)
     question = sample or (entered_question or "").strip()
